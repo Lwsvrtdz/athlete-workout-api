@@ -1,6 +1,6 @@
 # Docker (production, self-hosted)
 
-Local development is unchanged (`composer run dev`, SQLite). Everything below is for the production stack in `docker-compose.yml`.
+Local development is unchanged (`composer run dev` → `php artisan serve`, SQLite). Everything below is for the production stack in `docker-compose.yml`.
 
 ## Architecture
 
@@ -16,7 +16,7 @@ flowchart LR
     end
 ```
 
-- `Dockerfile.prod` has three stages: Composer (`--no-dev --optimize-autoloader`, from `composer.lock`), a Node stage for the Vite build (the `/` welcome view uses `@vite`), and a runtime stage on `php:8.5-fpm-alpine`.
+- `Dockerfile.prod` has two stages: Composer (`--no-dev --optimize-autoloader`, from `composer.lock`) and a runtime stage on `php:8.5-fpm-alpine`. There is no Node/Vite stage; this repo is API-only.
   - The runtime runs nginx and PHP-FPM in one container on port 80, as the non-root `www-data` user.
   - No `.env` or secrets are copied into the image.
 - `docker-compose.yml` (project name `athlete-api-prod`) is standalone. It does not depend on `athlete-workout`.
@@ -27,7 +27,7 @@ flowchart LR
 - The tunnel is outbound only. `cloudflared` connects to Cloudflare, so no router port forwarding is needed.
 - `laravel-api` is reachable only through the tunnel and from containers on `edge`. MySQL is reachable only from `laravel-api`.
 - No Docker socket is mounted.
-- On start, the entrypoint runs `config:cache`, `event:cache` and `view:cache`. It exits with a clear message if `APP_KEY` is empty. `route:cache` is skipped because `routes/web.php` uses a closure.
+- On start, the entrypoint runs `config:cache` and `event:cache`. It exits with a clear message if `APP_KEY` is empty. `route:cache` is skipped because route files still use closures.
 - Queue, cache and sessions use the `database` driver. There is no Redis, queue worker or scheduler container because nothing dispatches jobs or defines scheduled tasks. Add one when that changes.
 
 ## Env files

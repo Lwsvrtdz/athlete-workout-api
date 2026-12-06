@@ -4,7 +4,6 @@
 .editorconfig
 
 vendor
-node_modules
 
 .env
 .env.*
@@ -19,10 +18,7 @@ storage/*.key
 bootstrap/cache/*
 database/database.sqlite*
 
-public/build
-public/hot
 public/storage
-public/fonts-manifest.dev.json
 
 tests
 phpunit.xml

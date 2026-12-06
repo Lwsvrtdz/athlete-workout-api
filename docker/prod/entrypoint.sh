@@ -8,7 +8,6 @@ fi
 
 php artisan config:cache --no-interaction
 php artisan event:cache --no-interaction
-php artisan view:cache --no-interaction
 
 php-fpm -F &
 nginx -g 'daemon off;' &

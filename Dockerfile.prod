@@ -39,22 +39,7 @@ RUN mkdir -p bootstrap/cache storage/framework/cache storage/framework/sessions 
         --no-progress
 
 # ---------------------------------------------------------------------------
-# Stage 2: Frontend assets (the welcome view uses @vite)
-# ---------------------------------------------------------------------------
-FROM node:22-slim AS assets
-
-WORKDIR /app
-
-COPY package.json package-lock.json .npmrc ./
-RUN npm ci --no-audit --no-fund
-
-COPY vite.config.js ./
-COPY resources ./resources
-COPY public ./public
-RUN npm run build
-
-# ---------------------------------------------------------------------------
-# Stage 3: Runtime (nginx + PHP-FPM, non-root)
+# Stage 2: Runtime (nginx + PHP-FPM, non-root)
 # ---------------------------------------------------------------------------
 FROM php:8.5-fpm-alpine AS production
 
@@ -82,7 +67,6 @@ COPY --chmod=0755 docker/prod/entrypoint.sh /usr/local/bin/entrypoint.sh
 WORKDIR /var/www/html
 
 COPY --from=vendor --chown=www-data:www-data /app/ ./
-COPY --from=assets --chown=www-data:www-data /app/public/build ./public/build
 
 RUN mkdir -p storage/app/public storage/app/private storage/framework/cache/data storage/framework/sessions storage/framework/views storage/logs bootstrap/cache \
     && chown -R www-data:www-data storage bootstrap/cache \
