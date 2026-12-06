@@ -1,0 +1,98 @@
+# syntax=docker/dockerfile:1
+
+# ---------------------------------------------------------------------------
+# Stage 1: PHP dependencies (no dev packages)
+# ---------------------------------------------------------------------------
+FROM php:8.5-cli-alpine AS vendor
+
+COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
+
+ENV COMPOSER_ALLOW_SUPERUSER=1
+
+WORKDIR /app
+
+COPY composer.json composer.lock ./
+RUN composer install \
+    --no-dev \
+    --no-scripts \
+    --no-autoloader \
+    --prefer-dist \
+    --no-interaction \
+    --no-progress
+
+COPY artisan ./
+COPY app ./app
+COPY bootstrap ./bootstrap
+COPY config ./config
+COPY database ./database
+COPY public ./public
+COPY resources ./resources
+COPY routes ./routes
+
+# Runs package:discover without dev packages and without any .env file.
+RUN mkdir -p bootstrap/cache storage/framework/cache storage/framework/sessions storage/framework/views storage/logs \
+    && composer install \
+        --no-dev \
+        --optimize-autoloader \
+        --prefer-dist \
+        --no-interaction \
+        --no-progress
+
+# ---------------------------------------------------------------------------
+# Stage 2: Frontend assets (the welcome view uses @vite)
+# ---------------------------------------------------------------------------
+FROM node:22-slim AS assets
+
+WORKDIR /app
+
+COPY package.json package-lock.json .npmrc ./
+RUN npm ci --no-audit --no-fund
+
+COPY vite.config.js ./
+COPY resources ./resources
+COPY public ./public
+RUN npm run build
+
+# ---------------------------------------------------------------------------
+# Stage 3: Runtime (nginx + PHP-FPM, non-root)
+# ---------------------------------------------------------------------------
+FROM php:8.5-fpm-alpine AS production
+
+RUN apk add --no-cache bash nginx icu-libs libzip \
+    && apk add --no-cache --virtual .build-deps $PHPIZE_DEPS icu-dev libzip-dev \
+    && docker-php-ext-install -j"$(nproc)" pdo_mysql bcmath intl zip pcntl \
+    && apk del .build-deps \
+    && rm -rf /tmp/* /var/cache/apk/*
+
+RUN cp "$PHP_INI_DIR/php.ini-production" "$PHP_INI_DIR/php.ini"
+COPY docker/prod/php.ini "$PHP_INI_DIR/conf.d/zz-app.ini"
+
+# Keep the base image's FPM defaults (logging to stderr), but drop the pool
+# user/group (FPM runs as www-data already) and listen on loopback only.
+RUN sed -i -e '/^user = /d' -e '/^group = /d' /usr/local/etc/php-fpm.d/www.conf
+COPY docker/prod/php-fpm.conf /usr/local/etc/php-fpm.d/zz-app.conf
+
+COPY docker/prod/nginx.conf /etc/nginx/nginx.conf
+RUN rm -f /etc/nginx/http.d/default.conf \
+    && mkdir -p /tmp/nginx \
+    && chown -R www-data:www-data /var/lib/nginx /var/log/nginx /tmp/nginx
+
+COPY --chmod=0755 docker/prod/entrypoint.sh /usr/local/bin/entrypoint.sh
+
+WORKDIR /var/www/html
+
+COPY --from=vendor --chown=www-data:www-data /app/ ./
+COPY --from=assets --chown=www-data:www-data /app/public/build ./public/build
+
+RUN mkdir -p storage/app/public storage/app/private storage/framework/cache/data storage/framework/sessions storage/framework/views storage/logs bootstrap/cache \
+    && chown -R www-data:www-data storage bootstrap/cache \
+    && chmod -R ug+rwX storage bootstrap/cache
+
+USER www-data
+
+EXPOSE 80
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+    CMD wget -qO /dev/null http://127.0.0.1/up || exit 1
+
+ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
